@@ -53,7 +53,7 @@ source .venv/bin/activate
 pip install -e .            # development install (builds the executable)
 ```
 
-To install the prebuilt Linux wheel instead, pass its path to pip:
+To install the Linux wheel instead, build it first (see [Building the Linux wheel](#building-the-linux-wheel)), then pass its path to pip:
 
 ```bash
 pip install dist/dophot_rubin-0.1.0-py3-none-manylinux_2_28_x86_64.whl
@@ -111,8 +111,45 @@ root; see [TEST_DATA.md](TEST_DATA.md).
 
 ## Building the Linux wheel
 
+The wheel is built inside Docker so that it runs on any Linux system with glibc 2.28 or newer.
+The `dist/` directory is git-ignored, so the wheel is created locally, not checked in.
+
+Requirements: Docker, and network access (the build downloads the CFITSIO source from NASA
+HEASARC and the manylinux image from quay.io).
+
+From the project root:
+
 ```bash
 docker run --rm -v "$PWD:/src" -w /src quay.io/pypa/manylinux_2_28_x86_64 scripts/build_linux_wheel.sh
 ```
 
-The wheel is written to `dist/`. macOS and Windows wheels are not yet supported.
+The script builds CFITSIO statically (with curl disabled), compiles the DoPHOT executable,
+builds the wheel, and repairs it with `auditwheel`. The result is:
+
+```
+dist/dophot_rubin-0.1.0-py3-none-manylinux_2_28_x86_64.whl
+```
+
+The build runs as root inside the container. The script changes the ownership of the project
+files back to your user on exit, so `dist/` and the build products are not left root-owned.
+
+To check the wheel, install it into a new virtual environment outside the project:
+
+```bash
+python3 -m venv ~/dophot-wheel-test
+~/dophot-wheel-test/bin/pip install dist/dophot_rubin-0.1.0-py3-none-manylinux_2_28_x86_64.whl
+cd /tmp && ~/dophot-wheel-test/bin/python -c "from dophot_rubin import DoPHOTConfig; print(DoPHOTConfig().doPHOTExecPath)"
+```
+
+The printed path should be inside `~/dophot-wheel-test/`. Then run the pipeline on the
+verification image, from the project root:
+
+```bash
+~/dophot-wheel-test/bin/python scripts/run_dophot.py \
+    dophot_rubin/dophot_c/verif_data/J0159.8.chip_01.fits \
+    -o ~/dophot_test_cat.ecsv --workdir ~/dophot_test_work
+```
+
+The last line should report `Wrote 316 sources`.
+
+macOS and Windows wheels are not yet supported.
